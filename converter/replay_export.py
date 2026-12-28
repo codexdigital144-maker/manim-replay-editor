@@ -23,7 +23,8 @@ So a recording run turns the cache off and renders everything. Do it when you wa
 Options (environment variables):
    REPLAY_ONLY        1 = recording run
    REPLAY_OUT         output path (default: ./<SceneName>.replay.json.gz)
-   REPLAY_MAX_IMAGES  max different pictures to store (default 400)
+   REPLAY_MAX_IMAGES  max different pictures to store while recording (default 400)
+   REPLAY_RAW         1 = skip the size reduction and write the full-size version 1 file (huge)
 
 Cut a recording to a time range:   python replay_export.py slice in.replay.json.gz out.replay.json.gz 12.4 [end]
 """
@@ -35,7 +36,7 @@ from manim.scene.scene import Scene
 from manim.mobject.types.vectorized_mobject import VMobject
 from manim.mobject.types.image_mobject import AbstractImageMobject
 
-FORMAT, VERSION = "manim-replay", 1
+FORMAT, VERSION = "manim-replay", 1      # replay_pack turns version 1 into the small version 2
 RECORD_ONLY = os.environ.get("REPLAY_ONLY", "") not in ("", "0")
 MAX_IMAGES = int(os.environ.get("REPLAY_MAX_IMAGES", "400"))
 st = {"frames": [], "ids": {}, "sig": {}, "order": None, "images": {}, "img_skipped": 0, "sections": [],
@@ -170,6 +171,10 @@ def dump():
     out = os.environ.get("REPLAY_OUT") or (st["name"] + ".replay.json.gz")
     data = {"format": FORMAT, "version": VERSION, "names": st["gnames"], "meta": st["meta"], "sections": st["sections"],
             "frames": st["frames"], "images": st["images"], "img_skipped": st["img_skipped"]}
+    if not os.environ.get("REPLAY_RAW"):      # make it small: 30 fps, shapes as transforms, one picture per effect (see replay_pack.py)
+        try: from . import replay_pack
+        except ImportError: import replay_pack
+        data = replay_pack.pack(data)
     opener = gzip.open if out.endswith(".gz") else open
     with opener(out, "wt") as f:
         json.dump(data, f, separators=(",", ":"))

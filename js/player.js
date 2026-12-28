@@ -37,9 +37,21 @@ export class Player {
     while (this.fi < F.length && F[this.fi].n <= idx) {
       const f = F[this.fi];
       if (f.o) this.order = f.o;
-      if (f.s) for (const k in f.s) this.state.set(+k, f.s[k]);
+      if (f.s) for (const k in f.s) this.applyChange(+k, f.s[k]);
       if (f.c) this.cam = f.c;
       this.fi++;
+    }
+  }
+  // A recorded change holds only the fields that changed (version 2), or the whole state (version 1).
+  //   p = new points, a = [a,b,c,d,tx,ty]: the last full set of points moved/scaled/rotated by that transform
+  applyChange(id, d) {
+    let s = this.state.get(id); if (!s) { s = {}; this.state.set(id, s); }
+    for (const k in d) { if (k !== 'a') s[k] = d[k]; }
+    if (d.p) s.base = d.p;
+    else if (d.a) {
+      const [a, b, c, e, tx, ty] = d.a, B = s.base, P = new Array(B.length);
+      for (let i = 0; i < B.length; i += 2) { const x = B[i], y = B[i + 1]; P[i] = a * x + c * y + tx; P[i + 1] = b * x + e * y + ty; }
+      s.p = P;
     }
   }
   get sectionName() {

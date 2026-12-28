@@ -32,7 +32,7 @@ export async function readFiles(files) {
 export function loadImages(scene) {
   const imgs = {};
   return Promise.all(Object.entries(scene.images || {}).map(([h, b]) => new Promise((res) => {
-    const im = new Image(); im.onload = () => { imgs[h] = im; res(); }; im.onerror = res; im.src = 'data:image/png;base64,' + b;
+    const im = new Image(); im.onload = () => { imgs[h] = im; res(); }; im.onerror = res; im.src = b.startsWith('data:') ? b : 'data:image/png;base64,' + b;
   }))).then(() => imgs);
 }
 
