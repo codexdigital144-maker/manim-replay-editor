@@ -14,9 +14,9 @@ Three separate parts:
 ## Use it
 
 1. Put `converter/replay_export.py` in your `my_modules` folder.
-2. Add one line at the top of your script: `import replay_export` (or `from my_modules import replay_export`).
-3. Render as usual: `manim -ql your_script.py YourScene`. You get `YourScene.replay.json.gz` next to where you ran the command.
-   No script change? Run `python replay_export.py -ql your_script.py YourScene` instead.
+2. Add one line at the top of your script: `import replay_export` (or `from my_modules import replay_export`). On its own it does nothing, so your normal renders keep their cache.
+3. When you want to edit, do a recording run: set `REPLAY_ONLY=1` (PowerShell: `$env:REPLAY_ONLY=1`), then render as usual: `manim -ql your_script.py YourScene`. You get `YourScene.replay.json.gz` next to where you ran the command.
+   A recording run turns Manim's cache off, because a cached animation leaves no frames to record. No script change? Run `python replay_export.py -ql your_script.py YourScene` instead.
 4. Open the editor page and drop the scene file on it. Drop your voice and music audio too (a file with "music" in its name is the music; any other audio is the voice). Audio must start at the same moment as the scene.
 5. Edit with Vim keys. `:w` downloads an edits file. Drop it back later together with the scene to carry on.
 

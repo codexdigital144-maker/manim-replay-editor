@@ -1,24 +1,29 @@
 """replay_export: records what Manim draws, frame by frame, into a scene file for the Manim Replay Editor.
 
-Two ways to use it (tested with Manim Community 0.22.1):
+Two kinds of run, so your normal renders keep their cache and stay fast:
+
+   Normal render (cache on, as always):          manim -ql your_script.py YourScene
+   Recording run (also makes the mp4 as usual):   set REPLAY_ONLY=1   then the same manim command
+                                                  (PowerShell: $env:REPLAY_ONLY=1)
 
 1) As a module, one line at the top of your script (put this file in your my_modules folder):
 
        import replay_export            # or:  from my_modules import replay_export
 
-   then render as usual:   manim -ql your_script.py YourScene
-   It writes  <YourScene>.replay.json.gz  next to where you ran the command.
+   With REPLAY_ONLY unset the import does nothing at all, so it is safe to leave in.
+   With REPLAY_ONLY=1 it records every frame and writes <YourScene>.replay.json.gz next to where you ran the command.
 
-2) As a wrapper around the manim command (no change to your script):
+2) As a wrapper (no change to your script; always a recording run):
 
        python replay_export.py -ql your_script.py YourScene
 
+Why a separate run: Manim skips animations it has cached, and a skipped animation leaves no frames to record.
+So a recording run turns the cache off and renders everything. Do it when you want to edit, not on every render.
+
 Options (environment variables):
+   REPLAY_ONLY        1 = recording run
    REPLAY_OUT         output path (default: ./<SceneName>.replay.json.gz)
    REPLAY_MAX_IMAGES  max different pictures to store (default 400)
-
-Turning the cache off: Manim skips animations it already rendered, and skipped animations leave no frames
-to record. This module sets disable_caching for you, so every animation is recorded.
 
 Cut a recording to a time range:   python replay_export.py slice in.replay.json.gz out.replay.json.gz 12.4 [end]
 """
@@ -31,6 +36,7 @@ from manim.mobject.types.vectorized_mobject import VMobject
 from manim.mobject.types.image_mobject import AbstractImageMobject
 
 FORMAT, VERSION = "manim-replay", 1
+RECORD_ONLY = os.environ.get("REPLAY_ONLY", "") not in ("", "0")
 MAX_IMAGES = int(os.environ.get("REPLAY_MAX_IMAGES", "400"))
 st = {"frames": [], "ids": {}, "sig": {}, "order": None, "images": {}, "img_skipped": 0, "sections": [],
       "scene": None, "meta": None, "last_cam": None, "grp": {}, "gnames": {}, "keep": [], "name": "scene"}
@@ -172,7 +178,7 @@ def dump():
 
 
 def enable():
-    config.disable_caching = True
+    config.disable_caching = True             # cached animations leave no frames, so a recording run plays everything
     CairoRenderer.render = _render; CairoRenderer.add_frame = _add_frame; Scene.next_section = _next_section
     atexit.register(dump)
 
@@ -207,10 +213,10 @@ def slice_scene(src, dst, t0, t1=None):
 if __name__ == "__main__":
     if len(sys.argv) >= 5 and sys.argv[1] == "slice":
         slice_scene(sys.argv[2], sys.argv[3], float(sys.argv[4]), float(sys.argv[5]) if len(sys.argv) > 5 else None)
-    else:                                     # wrapper mode: behaves like the manim command
+    else:                                     # wrapper mode: a recording run through the manim command
         enable()
         from manim.__main__ import main
         sys.argv = ["manim"] + sys.argv[1:]
         main()
-else:
-    enable()                                  # imported as a module: switch the recording on
+elif RECORD_ONLY:
+    enable()                                  # imported as a module during a recording run
