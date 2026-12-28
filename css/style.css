@@ -1,0 +1,27 @@
+:root{--bg:#eceae4;--fg:#1f1a14;--mut:#6b655b;--card:#fff;--line:#d6d2c8;--acc:#1565c0}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1b19;--fg:#ece8df;--mut:#a39d91;--card:#262421;--line:#3a3733;--acc:#7fb2f0}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:0 0 4px} p{margin:0 0 12px;color:var(--mut)} code{background:var(--card);padding:1px 5px;border-radius:4px}
+canvas{width:100%;aspect-ratio:16/9;display:block;border-radius:10px;background:#000;cursor:default;touch-action:none}
+button{font:inherit;padding:7px 14px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);cursor:pointer}
+button:hover,button:focus-visible{border-color:var(--acc);outline:none} button:disabled{opacity:.5;cursor:default}
+#go{font-weight:600;border-color:var(--acc)}
+#status{padding:8px 12px;border-radius:8px;background:var(--card);border:1px solid var(--line);margin:0 0 10px}
+label{color:var(--mut)} input[type=range]{vertical-align:middle}
+#drop{border:2px dashed var(--line);border-radius:12px;padding:18px;margin:0 0 12px;text-align:center;background:var(--card)}
+#drop.loaded{padding:8px 12px;text-align:left;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#drop.loaded .hint{display:none} #drop p{margin:0 0 8px}
+body.dragging #drop{border-color:var(--acc);background:rgba(21,101,192,.08)}
+#sceneinfo{color:var(--mut);font-size:13px}
+#bar{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin:12px 0 0}
+#bar2{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px 16px;align-items:center;margin:12px 0 0}
+#bar2 label{display:flex;align-items:center;gap:8px} #bar2 label input{flex:1;min-width:0}
+#scrubcell{display:flex;align-items:center;gap:10px} #scrubcell #scrub{flex:1;min-width:0}
+#keys{margin-top:12px;font-size:13px}
+#vimbar{font:13px/1.4 ui-monospace,Consolas,monospace;background:#222;color:#eee;padding:5px 10px;border-radius:0 0 8px 8px;margin-top:-4px;display:flex;gap:14px;flex-wrap:wrap}
+#vimbar b{color:#7fd6ff}
+#cmd{display:none;width:100%;font:13px ui-monospace,Consolas,monospace;padding:4px 8px;border:1px solid var(--acc);border-radius:6px;background:var(--card);color:var(--fg)}
+#editlog{margin:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);font:12px/1.45 ui-monospace,Consolas,monospace;white-space:pre-wrap;min-height:3em;max-height:220px;overflow:auto}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
