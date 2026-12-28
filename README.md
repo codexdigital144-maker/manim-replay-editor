@@ -6,6 +6,7 @@ Three separate parts:
 
 | Part | File | Job |
 | --- | --- | --- |
+| Audio (Python) | `converter/replay_audio.py` | Builds a small voice file and music file that line up with the scene. |
 | Converter (Python) | `converter/replay_export.py`, `converter/replay_pack.py` | Records what Manim draws while it renders, then shrinks it. Writes `<Scene>.replay.json.gz`. Put both files together. |
 | Player (JS) | `js/player.js`, `js/scene.js`, `js/geometry.js` | Reads a scene file, draws it, plays audio in sync. |
 | Vim editor (JS) | `js/vim.js`, `js/editmodel.js` | Keys, cursor, selection, move, delete, undo. Talks to the player through a small interface. |
@@ -17,7 +18,7 @@ Three separate parts:
 2. Add one line at the top of your script: `import replay_export` (or `from my_modules import replay_export`).
 3. Render as usual: `manim -ql your_script.py YourScene`. You get `YourScene.replay.json.gz` next to where you ran the command.
    No script change? Run `python replay_export.py -ql your_script.py YourScene` instead.
-4. Open the editor page and drop the scene file on it. Drop your voice and music audio too (a file with "music" in its name is the music; any other audio is the voice). Audio must start at the same moment as the scene.
+4. Open the editor page and drop the scene file on it. Drop your voice and music audio too (made by `replay_audio.py`, or any files that start at time 0) (a file with "music" in its name is the music; any other audio is the voice). Audio must start at the same moment as the scene.
 5. Edit with Vim keys. `:w` downloads an edits file. Drop it back later together with the scene to carry on.
 
 To cut a long recording down: `python replay_export.py slice in.replay.json.gz out.replay.json.gz 12.4 38.0`

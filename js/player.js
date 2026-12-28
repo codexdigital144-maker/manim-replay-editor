@@ -42,17 +42,26 @@ export class Player {
       this.fi++;
     }
   }
-  // A recorded change holds only the fields that changed (version 2), or the whole state (version 1).
-  //   p = new points, a = [a,b,c,d,tx,ty]: the last full set of points moved/scaled/rotated by that transform
+  // A recorded change holds only the fields that changed (versions 2 and 3), or the whole state (version 1).
+  //   p  = new points as whole numbers (1/100 unit): the first pair, then each pair relative to the pair before
+  //   d  = new points as whole numbers: the change from this object's previous points
+  //   a  = [a,b,c,d,tx,ty]: the last full set of points moved/scaled/rotated by that transform
+  //   ip = a picture's three corner points (version 3);  in versions 1 and 2, p holds plain decimal points
   applyChange(id, d) {
     let s = this.state.get(id); if (!s) { s = {}; this.state.set(id, s); }
-    for (const k in d) { if (k !== 'a') s[k] = d[k]; }
-    if (d.p) s.base = d.p;
-    else if (d.a) {
+    const v3 = this.D.version >= 3 && !d.img && !s.img;
+    for (const k in d) { if (k !== 'a' && k !== 'd' && k !== 'ip' && !(v3 && k === 'p')) s[k] = d[k]; }
+    if (d.ip) { s.p = d.ip; return; }
+    if (v3 && d.p) {
+      const q = d.p.slice(); for (let i = 2; i < q.length; i++) q[i] += q[i - 2];
+      s.q = q; s.p = q.map((v) => v / 100); s.base = s.p;
+    } else if (d.d) {
+      const q = s.q.map((v, i) => v + d.d[i]); s.q = q; s.p = q.map((v) => v / 100); s.base = s.p;
+    } else if (d.a) {
       const [a, b, c, e, tx, ty] = d.a, B = s.base, P = new Array(B.length);
       for (let i = 0; i < B.length; i += 2) { const x = B[i], y = B[i + 1]; P[i] = a * x + c * y + tx; P[i + 1] = b * x + e * y + ty; }
-      s.p = P;
-    }
+      s.p = P; s.q = P.map((v) => Math.floor(v * 100 + 0.5));
+    } else if (d.p) s.base = d.p;          // versions 1 and 2
   }
   get sectionName() {
     const sec = [...(this.D.sections || [])].reverse().find((s) => s.t <= this.T + 1e-6);

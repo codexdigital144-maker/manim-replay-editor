@@ -1,10 +1,11 @@
-"""replay_pack: makes a recording small enough to open in a browser (format version 2).
+"""replay_pack: makes a recording small enough to open in a browser (format version 3).
 
 What it does to a recording (the numbers come from a real 6-minute, 480p60 video: 595 MB of JSON -> a few MB):
   1. Frame rate: keeps every 2nd frame when the video is 60 fps (30 fps result). The player still seeks by frame number.
   2. Geometry and style are stored apart. A fade changes only the colour, so the shape is not repeated.
   3. A shape that only moved, scaled or rotated is stored as 6 numbers (an affine transform of its last stored shape).
-  4. Points are rounded to 0.01 scene units (about half a pixel at 480p).
+  4. Points are rounded to 0.01 scene units (about half a pixel at 480p) and stored as small whole numbers: the change
+     from the object's previous points (most of a shape stays put between frames), which compresses about 4x better.
   5. Pictures: an object that shows many pixel-effect variants keeps only the one shown the longest.
      Kept pictures are re-encoded as WebP.
 """
@@ -35,6 +36,13 @@ def _fit(base, cur):
     return prm if float(np.abs(rec - B).max()) <= AFF_TOL else None
 
 
+def _affine_q(base, a):
+    """The whole-number points the player computes from base and a (same arithmetic as the player, so both sides agree)."""
+    A = np.asarray(base, dtype=float).reshape(-1, 2); aa, b, c, d, tx, ty = a
+    X = A[:, 0] * aa + A[:, 1] * c + tx; Y = A[:, 0] * b + A[:, 1] * d + ty
+    return [int(v) for v in np.floor(np.c_[X, Y].ravel() * 100 + 0.5)]
+
+
 def pick_images(frames):
     """For every picture object: the variant that is on screen the longest."""
     use = collections.defaultdict(collections.Counter); state = {}; order = []
@@ -58,7 +66,7 @@ def to_webp(b64png, quality=80):
 
 
 def pack(data, step=None):
-    """data: a version-1 recording (dict). Returns a version-2 recording (new dict)."""
+    """data: a version-1 recording (dict). Returns a version-3 recording (new dict)."""
     frames = data["frames"]; fps = data["meta"]["fps"]
     if step is None: step = max(1, round(fps / 30))              # target 30 fps
     keep = pick_images(frames)                                   # object id -> picture hash to show
@@ -85,15 +93,23 @@ def pack(data, step=None):
             prev = last.get(oid, {}); d = {}
             for key in KEYS:
                 if key in v and prev.get(key) != v[key]: d[key] = v[key]
-            if "p" in v:
-                p = _q(v["p"]) if "img" not in v else [round(x, 4) for x in v["p"]]
-                if prev.get("p") != p:
-                    if "img" not in v:
-                        a = _fit(base[oid], p) if oid in base else None
-                        if a is not None: d["a"] = a
-                        else: d["p"] = p; base[oid] = p
-                    else: d["p"] = p
-                last.setdefault(oid, {})["p"] = p
+            if "p" in v and "img" in v:
+                ip = [round(x, 4) for x in v["p"]]
+                if prev.get("ip") != ip: d["ip"] = ip
+                last.setdefault(oid, {})["ip"] = ip
+            elif "p" in v:
+                q = [int(x) for x in np.floor(np.asarray(v["p"], dtype=float) * 100 + 0.5)]
+                if prev.get("q") != q:
+                    pf = [x / 100 for x in q]
+                    a = _fit(base[oid], pf) if oid in base else None
+                    if a is not None:
+                        d["a"] = a; q = _affine_q(base[oid], a)       # what the player will hold after applying it
+                    else:
+                        pq = prev.get("q")
+                        if pq is not None and len(pq) == len(q): d["d"] = [x - y for x, y in zip(q, pq)]
+                        else: d["p"] = [q[0], q[1]] + [q[i] - q[i - 2] for i in range(2, len(q))]
+                        base[oid] = pf
+                    last.setdefault(oid, {})["q"] = q
             for key in KEYS:
                 if key in v: last.setdefault(oid, {})[key] = v[key]
             if d: s[str(oid)] = d
@@ -104,5 +120,5 @@ def pack(data, step=None):
     used = {h for h in keep.values()}
     imgs = {h: to_webp(b) for h, b in data.get("images", {}).items() if h in used}
     res = {k: v for k, v in data.items() if k not in ("frames", "images", "img_skipped")}
-    res.update({"version": 2, "frames": out, "images": imgs})
+    res.update({"version": 3, "frames": out, "images": imgs})
     return res
