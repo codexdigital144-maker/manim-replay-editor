@@ -29,6 +29,29 @@ function saveEdits() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(editsJson(), null, 2)], { type: 'application/json' }));
   a.download = (sceneName || 'scene') + '_edits.json'; a.click(); vim.say('edits file downloaded');
 }
+
+// ---- autosave: edits are kept in this browser every few seconds, so a closed tab or a power cut loses nothing
+let saveKey = '', dirty = false;
+const prevChange = em.onchange;
+em.onchange = () => { prevChange(); dirty = true; };
+function autosave() {
+  if (!P.D || !saveKey || !dirty) return;
+  try {
+    if (em.empty) localStorage.removeItem(saveKey);
+    else localStorage.setItem(saveKey, JSON.stringify({ edits: editsJson(), t: P.T, saved: Date.now() }));
+    dirty = false; $('autosaved').textContent = 'autosaved ' + new Date().toLocaleTimeString();
+  } catch (e) { $('autosaved').textContent = 'autosave failed (browser storage full or blocked): use Save edits'; }
+}
+function restoreDraft() {
+  try {
+    const raw = localStorage.getItem(saveKey); if (!raw) return false;
+    const d = JSON.parse(raw); em.load(d.edits); if (d.t > 0) P.toTime(Math.min(d.t, P.total));
+    vim.say('restored your autosaved edits from ' + new Date(d.saved).toLocaleString()); return true;
+  } catch (e) { return false; }
+}
+setInterval(autosave, 5000);
+addEventListener('pagehide', autosave);
+document.addEventListener('visibilitychange', () => { if (document.hidden) autosave(); });
 $('savebtn').onclick = saveEdits;
 $('copybtn').onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify(editsJson(), null, 2)); vim.say('edits copied'); } catch (e) { vim.say('select the text and copy it'); } };
 
@@ -53,6 +76,8 @@ async function openFiles(files) {
       em.clear(); P.setScene(got.scene, imgs); vim.reset();
       sceneName = got.sceneName.replace(/\.(json|gz|replay)+/gi, '');
       P.clearAudio(); P.setAudio(got.voice, got.music);
+      saveKey = 'mre:' + sceneName + ':' + got.scene.frames.length + ':' + P.total.toFixed(2); dirty = false;
+      if (!got.edits) restoreDraft();
       CONTROLS.forEach((i) => { $(i).disabled = false; }); $('drop').classList.add('loaded');
       $('sceneinfo').textContent = got.sceneName + ': ' + got.scene.frames.length + ' frame records, ' + P.total.toFixed(1) + ' s, ' + (got.voice ? 'voice' : 'no voice') + ', ' + (got.music ? 'music' : 'no music');
     } else if (got.voice || got.music) {

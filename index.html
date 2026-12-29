@@ -39,7 +39,7 @@
   <b>NORMAL mode</b>: the cursor sits on <b>one glyph</b> (a letter, a bracket, a fraction bar). <b>h j k l</b> move it glyph by glyph, <b>w</b> / <b>b</b> jump to the next / previous expression, <b>0</b> / <b>$</b> first / last glyph of the line, <b>gg</b> top. Nothing is highlighted until you select: <b>v</b> starts visual mode (moving adds glyphs), <b>viw</b> selects the whole equation, <b>viW</b> just the expression under the cursor, <b>V</b> the whole line. <b>dd</b> deletes the equation, <b>dw</b> the expression, <b>x</b> one glyph, <b>d</b> in visual deletes the selection. <b>m</b> = MOVE mode: <b>h j k l</b> (<b>H J K L</b> bigger) move the expression (or the selection), <b>Esc</b> to finish. <b>u</b> undo, <b>R</b> or Ctrl+R redo, <b>i</b> or <b>t</b> back to TIMELINE. &nbsp; <b>:</b> command line: <b>:w</b> save edits, <b>:goto 12.5</b>, <b>:speed 1.5</b>, <b>:reset</b>. Mouse: click a glyph to put the cursor there, drag to move its expression.</p>
   <h2 style="font-size:15px;margin:14px 0 6px">Edits (saved as offsets from where your render put each object)</h2>
   <pre id="editlog">No edits yet.</pre>
-  <div style="margin-top:8px"><button id="savebtn" type="button">Download edits (:w)</button> <button id="copybtn" type="button">Copy edits</button></div>
+  <div style="margin-top:8px"><button id="savebtn" type="button">Download edits (:w)</button> <button id="copybtn" type="button">Copy edits</button> <span id="autosaved" style="font-size:12px;color:#8a8a8a;margin-left:8px">autosave: every 5 s in this browser</span></div>
 </main>
 <script type="module" src="js/main.js"></script>
 </body>
