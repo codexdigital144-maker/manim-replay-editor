@@ -4,6 +4,7 @@ import { Player } from './player.js';
 import { EditModel } from './editmodel.js';
 import { Vim } from './vim.js';
 import { partOf } from './geometry.js';
+import { buildIdentity } from './identity.js';
 
 const $ = (id) => document.getElementById(id);
 const P = new Player($('cv')), em = new EditModel(); P.edits = em;
@@ -23,7 +24,12 @@ P.onupdate = () => {
 };
 
 // ---- edits panel
-const editsJson = () => em.toJSON((g) => P.nameOf(g), (id) => partOf(P, id));
+let ident = null;      // what each object is (see identity.js): edits are saved with it and found again by it
+const editsJson = () => Object.assign(em.toJSON((g) => P.nameOf(g), (id) => partOf(P, id), ident), { scene: sceneName });
+function loadEdits(j, how) {
+  const miss = em.load(j, ident); P.draw();
+  vim.say((how || 'edits loaded') + (miss.length ? ': ' + miss.length + ' could not be matched to an object (kept in the file): ' + [...new Set(miss)].slice(0, 4).join(', ') : ''));
+}
 em.onchange = () => { $('editlog').textContent = em.empty ? 'No edits yet. jk for NORMAL mode, move the cursor with h j k l, m to move a part, dd to delete an equation.' : JSON.stringify(editsJson(), null, 2); };
 function saveEdits() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(editsJson(), null, 2)], { type: 'application/json' }));
@@ -89,8 +95,8 @@ async function restoreDraft() {
   try { const raw = localStorage.getItem(saveKey); if (raw) local = JSON.parse(raw); } catch (e) { /* ignore */ }
   const remote = await ghPull();
   const d = [local, remote].filter(Boolean).sort((a, b) => b.saved - a.saved)[0]; if (!d) return false;
-  try { em.load(d.edits); if (d.t > 0) P.toTime(Math.min(d.t, P.total)); } catch (e) { return false; }
-  vim.say('restored your ' + (d === remote ? 'GitHub' : 'autosaved') + ' edits from ' + new Date(d.saved).toLocaleString()); return true;
+  try { loadEdits(d.edits, 'restored your ' + (d === remote ? 'GitHub' : 'autosaved') + ' edits from ' + new Date(d.saved).toLocaleString()); if (d.t > 0) P.toTime(Math.min(d.t, P.total)); } catch (e) { return false; }
+  return true;
 }
 setInterval(autosave, 5000);
 addEventListener('pagehide', autosave);
@@ -116,7 +122,7 @@ async function openFiles(files) {
     const got = await readFiles(files);
     if (got.scene) {
       const imgs = await loadImages(got.scene);
-      em.clear(); P.setScene(got.scene, imgs); vim.reset();
+      em.clear(); P.setScene(got.scene, imgs); vim.reset(); ident = buildIdentity(P.D);
       sceneName = got.sceneName.replace(/\.(json|gz|replay)+/gi, '');
       P.clearAudio(); P.setAudio(got.voice, got.music);
       saveKey = 'mre:' + sceneName + ':' + got.scene.frames.length + ':' + P.total.toFixed(2); dirty = false;
@@ -127,7 +133,7 @@ async function openFiles(files) {
       if (!P.D) throw new Error('Drop the scene file (.replay.json.gz) first, or together with the audio.');
       P.setAudio(got.voice, got.music); $('sceneinfo').textContent += ' (audio updated)';
     }
-    if (got.edits) { if (!P.D) throw new Error('Drop the scene file together with the edits file.'); em.load(got.edits); P.draw(); vim.say('edits loaded'); }
+    if (got.edits) { if (!P.D) throw new Error('Drop the scene file together with the edits file.'); loadEdits(got.edits); }
     if (P.D) { P.render(); em.onchange(); }
   } catch (e) { status(e.message); console.error(e); }
 }
@@ -139,4 +145,4 @@ addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; document.bo
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => { e.preventDefault(); depth = 0; document.body.classList.remove('dragging'); openFiles(e.dataTransfer.files); });
 
-window.__app = { P, em, vim, openFiles };      // handy for testing in the console
+window.__app = { P, em, vim, openFiles, get ident() { return ident; } };      // handy for testing in the console
