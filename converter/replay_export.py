@@ -40,7 +40,8 @@ FORMAT, VERSION = "manim-replay", 1      # replay_pack turns version 1 into the 
 RECORD_ONLY = os.environ.get("REPLAY_ONLY", "") not in ("", "0")
 MAX_IMAGES = int(os.environ.get("REPLAY_MAX_IMAGES", "400"))
 st = {"frames": [], "ids": {}, "sig": {}, "order": None, "images": {}, "img_skipped": 0, "sections": [],
-      "scene": None, "meta": None, "last_cam": None, "grp": {}, "gnames": {}, "keep": [], "name": "scene"}
+      "scene": None, "meta": None, "last_cam": None, "grp": {}, "gnames": {}, "keep": [], "name": "scene",
+      "sec": "", "tops": {}, "occ": {}, "gdesc": {}, "ldesc": {}, "marks": [], "assembled": False}
 
 
 def oid(m):                                   # a stable small number per object, in order of first appearance
@@ -109,6 +110,27 @@ def group_of(m):                              # the top-level scene object that 
     return g
 
 
+# ---- identity: what an object IS (label, beat it first appeared in, which one of that kind), so a recording made in
+# an earlier run can be put together with the beats drawn in this run (per-beat recording, see begin_beat / finish)
+def _leaves_of(top):
+    return [x for x in top.get_family() if isinstance(x, (VMobject, AbstractImageMobject)) and len(x.points)]
+
+
+def scan_tops(scene, transient=False):        # called at play / wait / add / section boundaries, also in skipped (cached) beats
+    for top in scene.mobjects:
+        if id(top) in st["tops"]:
+            continue
+        lab = label_of(top); lab = ("~" + lab) if transient else lab      # objects seen only mid-frame: own counter, never disturbs the others
+        k = (lab, st["sec"]); n = st["occ"].get(k, 0); st["occ"][k] = n + 1
+        st["tops"][id(top)] = ([lab, st["sec"], n], top)
+
+
+def _gdesc(top):
+    if id(top) not in st["tops"]:
+        scan_tops(st["scene"], transient=True)
+    return st["tops"].get(id(top), ([label_of(top), st["sec"], 0], top))[0]
+
+
 def snapshot():
     sc = st["scene"]; cam = sc.renderer.camera
     mobs = cam.get_mobjects_to_display(sc.mobjects, include_submobjects=True)
@@ -119,8 +141,15 @@ def snapshot():
         else: s = None
         if s is None:
             continue
+        new_leaf = id(m) not in st["ids"]
         i = oid(m); order.append(i)
         s["g"] = group_of(m)
+        if new_leaf:
+            top = st["grp"].get(id(m))
+            if top is not None:
+                fam = _leaves_of(top)
+                st["ldesc"][i] = _gdesc(top) + [next((j for j, x in enumerate(fam) if x is m), 0)]
+                st["gdesc"][s["g"]] = _gdesc(top)
         key = json.dumps(s, separators=(",", ":"))
         if st["sig"].get(i) != key:           # only changes are stored
             st["sig"][i] = key; sets[i] = s
@@ -161,12 +190,111 @@ def _add_frame(self, frame, num_frames=1):
 
 def _next_section(self, *args, **kwargs):     # section names and start times, so the player can show where you are
     name = args[0] if args else kwargs.get("name", "unnamed")
+    scan_tops(self)
+    st["sec"] = name
     st["sections"].append({"name": name, "t": round(float(self.renderer.time), 3)})
     return _orig_section(self, *args, **kwargs)
 
 
+# ---- per-beat recording (used by beat_cache.py): only the beats that were re-rendered are recorded again; the others
+# bring the recording stored next to their video. Each beat's recording is stored in the small v3 format, with the
+# description of every object it uses, and finish() puts all of them together under fresh numbers.
+def begin_beat(scene, stem):
+    """Call when a beat starts (before its section). The first frame of the beat then carries the full picture."""
+    st["scene"] = scene
+    fps = (st["meta"] or {}).get("fps") or config.frame_rate
+    st["sig"] = {}; st["order"] = None; st["last_cam"] = None
+    st["marks"].append((stem, len(st["frames"]), int(round(scene.renderer.time * fps))))
+
+
+def piece_file(dir_, stem, key):
+    return os.path.join(str(dir_), f"{stem}-{key}.rec.json.gz")
+
+
+def has_piece(dir_, stem, key):
+    return os.path.isfile(piece_file(dir_, stem, key))
+
+
+def _make_piece(i, dir_, stem, key):
+    _, a, n0 = st["marks"][i]
+    b = st["marks"][i + 1][1] if i + 1 < len(st["marks"]) else len(st["frames"])
+    frames = []
+    for f in st["frames"][a:b]:
+        g = dict(f); g["n"] = f["n"] - n0; frames.append(g)
+    used, gs = set(), set()
+    for f in frames:
+        used.update(f.get("o", []))
+        for k, v in f.get("s", {}).items():
+            used.add(int(k)); gs.add(v.get("g", 0))
+    imgs = {v["img"]: st["images"][v["img"]] for f in frames for v in f.get("s", {}).values() if "img" in v and v["img"] in st["images"]}
+    raw = {"meta": st["meta"], "frames": frames, "images": imgs, "names": {}}
+    try: from . import replay_pack
+    except ImportError: import replay_pack
+    packed = replay_pack.pack(raw) if frames else {"frames": [], "images": {}}
+    piece = {"v3": {"frames": packed["frames"], "images": packed["images"]}, "meta": st["meta"],
+             "ldesc": {str(k): st["ldesc"][k] for k in used if k in st["ldesc"]},
+             "gdesc": {str(k): st["gdesc"][k] for k in gs if k in st["gdesc"]}}
+    with gzip.open(piece_file(dir_, stem, key), "wt") as fh:
+        json.dump(piece, fh, separators=(",", ":"))
+    return piece
+
+
+def finish(dir_, beats):
+    """beats: [(stem, key, cached)] in order. Writes the full scene file from stored + fresh pieces. Returns True if done."""
+    if not st["marks"] or len(st["marks"]) != len(beats):
+        return False
+    out = os.environ.get("REPLAY_OUT") or (st["name"] + ".replay.json.gz")
+    ids, names, frames, images, meta = {}, {}, [], {}, None
+
+    def num(k):
+        if k not in ids: ids[k] = len(ids) + 1
+        return ids[k]
+    for i, (stem, key, cached) in enumerate(beats):
+        n0 = st["marks"][i][2]
+        if cached:
+            if not has_piece(dir_, stem, key):
+                print(f"[replay_export] beat {stem}: no stored recording, scene file not written"); return False
+            with gzip.open(piece_file(dir_, stem, key), "rt") as fh: pc = json.load(fh)
+        else:
+            pc = _make_piece(i, dir_, stem, key)
+        meta = meta or pc.get("meta")
+        L, G = pc["ldesc"], pc["gdesc"]
+        gmap = {}
+
+        def gid(g):
+            g = str(g)
+            if g not in gmap:
+                d = G.get(g)
+                if d is None: return 0
+                gmap[g] = num(("g",) + tuple(d)); names[gmap[g]] = d[0].lstrip("~")
+            return gmap[g]
+        for rec in pc["v3"]["frames"]:
+            r = {"n": rec["n"] + n0}
+            if "r" in rec: r["r"] = rec["r"]
+            if "c" in rec: r["c"] = rec["c"]
+            if "o" in rec: r["o"] = [num(("l",) + tuple(L[str(x)])) for x in rec["o"] if str(x) in L]
+            if "s" in rec:
+                r["s"] = {}
+                for k, v in rec["s"].items():
+                    if k not in L: continue
+                    v = dict(v)
+                    if "g" in v: v["g"] = gid(v["g"])
+                    r["s"][str(num(("l",) + tuple(L[k])))] = v
+            frames.append(r)
+        images.update(pc["v3"]["images"])
+    if not frames or meta is None:
+        return False
+    data = {"format": FORMAT, "version": 3, "names": names, "meta": meta, "sections": st["sections"], "frames": frames, "images": images}
+    with (gzip.open if out.endswith(".gz") else open)(out, "wt") as f:
+        json.dump(data, f, separators=(",", ":"))
+    st["assembled"] = True
+    print(f"[replay_export] wrote {out}: {len(frames)} frame records, {len(ids)} objects, {sum(1 for _, _, c in beats if not c)} beats recorded, "
+          f"{sum(1 for _, _, c in beats if c)} reused, {os.path.getsize(out)/1e6:.1f} MB")
+    return True
+
+
 def dump():
-    if not st["frames"]:
+    if st["assembled"] or not st["frames"]:
         return
     out = os.environ.get("REPLAY_OUT") or (st["name"] + ".replay.json.gz")
     data = {"format": FORMAT, "version": VERSION, "names": st["gnames"], "meta": st["meta"], "sections": st["sections"],
@@ -182,9 +310,17 @@ def dump():
           f"{len(st['images'])} images ({st['img_skipped']} skipped), {os.path.getsize(out)/1e6:.1f} MB")
 
 
+def _wrap_scan(fn, before):
+    def w(self, *a, **k):
+        if before: scan_tops(self)
+        r = fn(self, *a, **k); scan_tops(self); return r
+    return w
+
+
 def enable():
     config.disable_caching = True             # cached animations leave no frames, so a recording run plays everything
     CairoRenderer.render = _render; CairoRenderer.add_frame = _add_frame; Scene.next_section = _next_section
+    Scene.play = _wrap_scan(Scene.play, True); Scene.wait = _wrap_scan(Scene.wait, False); Scene.add = _wrap_scan(Scene.add, False)
     atexit.register(dump)
 
 
@@ -219,6 +355,7 @@ if __name__ == "__main__":
     if len(sys.argv) >= 5 and sys.argv[1] == "slice":
         slice_scene(sys.argv[2], sys.argv[3], float(sys.argv[4]), float(sys.argv[5]) if len(sys.argv) > 5 else None)
     else:                                     # wrapper mode: a recording run through the manim command
+        sys.modules["replay_export"] = sys.modules[__name__]
         enable()
         from manim.__main__ import main
         sys.argv = ["manim"] + sys.argv[1:]
