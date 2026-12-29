@@ -40,7 +40,12 @@
   <h2 style="font-size:15px;margin:14px 0 6px">Edits (saved as offsets from where your render put each object)</h2>
   <pre id="editlog">No edits yet.</pre>
   <div style="margin-top:8px"><button id="savebtn" type="button">Download edits (:w)</button> <button id="copybtn" type="button">Copy edits</button> <span id="autosaved" style="font-size:12px;color:#8a8a8a;margin-left:8px">autosave: every 5 s in this browser</span></div>
-</main>
+  <details style="margin-top:10px"><summary>GitHub sync (optional)</summary>
+    <p style="font-size:12px;color:#8a8a8a;margin:6px 0">Saves your edits as a file in your repo every minute (only when changed). Make a <b>fine-grained token</b> on GitHub: Settings, Developer settings, Fine-grained tokens, only the repo below, permission <b>Contents: Read and write</b>, with an expiry date. The token stays in this browser only. Use your <b>private</b> repo: this page is public.</p>
+    <input id="ghtoken" type="password" placeholder="paste token (stored in this browser)" style="width:100%;margin:2px 0">
+    <input id="ghrepo" type="text" placeholder="owner/repo" style="width:49%"> <input id="ghdir" type="text" placeholder="folder" style="width:49%">
+    <div style="margin-top:6px"><button id="ghsave" type="button">Save settings</button> <button id="ghnow" type="button">Save to GitHub now</button> <span id="ghstatus" style="font-size:12px;color:#8a8a8a"></span></div></details>
+  </main>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

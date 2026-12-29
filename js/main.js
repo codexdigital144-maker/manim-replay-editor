@@ -42,12 +42,55 @@ function autosave() {
     dirty = false; $('autosaved').textContent = 'autosaved ' + new Date().toLocaleTimeString();
   } catch (e) { $('autosaved').textContent = 'autosave failed (browser storage full or blocked): use Save edits'; }
 }
-function restoreDraft() {
+// ---- GitHub sync: the same draft is committed to a folder of your repo (needs a fine-grained token, see the panel below)
+const GH = { get token() { return localStorage.getItem('mre:gh:token') || ''; }, get repo() { return localStorage.getItem('mre:gh:repo') || 'codexdigital144-maker/manimations'; },
+             get dir() { return (localStorage.getItem('mre:gh:dir') || 'replay-edits').replace(/^\/+|\/+$/g, ''); } };
+const ghUrl = () => 'https://api.github.com/repos/' + GH.repo + '/contents/' + GH.dir + '/' + encodeURIComponent(sceneName) + '.edits.json';
+const ghHead = () => ({ Authorization: 'Bearer ' + GH.token, Accept: 'application/vnd.github+json' });
+const b64 = (t) => btoa(unescape(encodeURIComponent(t))), unb64 = (t) => decodeURIComponent(escape(atob(t.replace(/\n/g, ''))));
+let ghSha = null, ghDirty = false, ghBusy = false;
+const ghSay = (m) => { $('ghstatus').textContent = m; };
+async function ghPull() {
+  if (!GH.token || !sceneName) return null;
   try {
-    const raw = localStorage.getItem(saveKey); if (!raw) return false;
-    const d = JSON.parse(raw); em.load(d.edits); if (d.t > 0) P.toTime(Math.min(d.t, P.total));
-    vim.say('restored your autosaved edits from ' + new Date(d.saved).toLocaleString()); return true;
-  } catch (e) { return false; }
+    const r = await fetch(ghUrl(), { headers: ghHead(), cache: 'no-store' });
+    if (r.status === 404) { ghSha = null; return null; }
+    if (!r.ok) { ghSay('GitHub: ' + r.status + ' (check token, repo and folder)'); return null; }
+    const j = await r.json(); ghSha = j.sha; return JSON.parse(unb64(j.content));
+  } catch (e) { ghSay('GitHub: offline, using the local draft'); return null; }
+}
+async function ghPush(force) {
+  if (!GH.token || !P.D || !sceneName || ghBusy || (!ghDirty && !force)) return;
+  ghBusy = true;
+  try {
+    const body = JSON.stringify({ edits: editsJson(), t: P.T, saved: Date.now() }, null, 1);
+    for (let k = 0; k < 2; k++) {
+      const r = await fetch(ghUrl(), { method: 'PUT', headers: ghHead(),
+        body: JSON.stringify({ message: 'edits: ' + sceneName, content: b64(body), sha: ghSha || undefined }) });
+      if (r.ok) { ghSha = (await r.json()).content.sha; ghDirty = false; ghSay('saved to GitHub ' + new Date().toLocaleTimeString()); break; }
+      if (r.status === 409 || r.status === 422) { await ghPull(); continue; }      // file changed elsewhere: take its sha and retry
+      ghSay('GitHub save failed: ' + r.status + (r.status === 401 || r.status === 403 || r.status === 404 ? ' (token needs Contents: read and write on ' + GH.repo + ')' : '')); break;
+    }
+  } catch (e) { ghSay('GitHub save failed (offline?), will retry'); }
+  ghBusy = false;
+}
+const prevChange2 = em.onchange; em.onchange = () => { prevChange2(); ghDirty = true; };
+setInterval(() => ghPush(false), 60000);                    // at most one commit a minute, only when something changed
+addEventListener('pagehide', () => ghPush(false));
+$('ghsave').onclick = () => {
+  localStorage.setItem('mre:gh:token', $('ghtoken').value.trim() || GH.token); localStorage.setItem('mre:gh:repo', $('ghrepo').value.trim() || GH.repo);
+  localStorage.setItem('mre:gh:dir', $('ghdir').value.trim() || GH.dir); $('ghtoken').value = ''; ghSay('settings saved'); ghPush(true);
+};
+$('ghnow').onclick = () => ghPush(true);
+$('ghrepo').value = GH.repo; $('ghdir').value = GH.dir; if (GH.token) ghSay('GitHub sync is on (' + GH.repo + '/' + GH.dir + ')');
+
+async function restoreDraft() {
+  let local = null;
+  try { const raw = localStorage.getItem(saveKey); if (raw) local = JSON.parse(raw); } catch (e) { /* ignore */ }
+  const remote = await ghPull();
+  const d = [local, remote].filter(Boolean).sort((a, b) => b.saved - a.saved)[0]; if (!d) return false;
+  try { em.load(d.edits); if (d.t > 0) P.toTime(Math.min(d.t, P.total)); } catch (e) { return false; }
+  vim.say('restored your ' + (d === remote ? 'GitHub' : 'autosaved') + ' edits from ' + new Date(d.saved).toLocaleString()); return true;
 }
 setInterval(autosave, 5000);
 addEventListener('pagehide', autosave);
@@ -77,7 +120,7 @@ async function openFiles(files) {
       sceneName = got.sceneName.replace(/\.(json|gz|replay)+/gi, '');
       P.clearAudio(); P.setAudio(got.voice, got.music);
       saveKey = 'mre:' + sceneName + ':' + got.scene.frames.length + ':' + P.total.toFixed(2); dirty = false;
-      if (!got.edits) restoreDraft();
+      ghSha = null; if (!got.edits) await restoreDraft();
       CONTROLS.forEach((i) => { $(i).disabled = false; }); $('drop').classList.add('loaded');
       $('sceneinfo').textContent = got.sceneName + ': ' + got.scene.frames.length + ' frame records, ' + P.total.toFixed(1) + ' s, ' + (got.voice ? 'voice' : 'no voice') + ', ' + (got.music ? 'music' : 'no music');
     } else if (got.voice || got.music) {
