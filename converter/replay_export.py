@@ -41,7 +41,7 @@ RECORD_ONLY = os.environ.get("REPLAY_ONLY", "") not in ("", "0")
 MAX_IMAGES = int(os.environ.get("REPLAY_MAX_IMAGES", "400"))
 st = {"frames": [], "ids": {}, "sig": {}, "order": None, "images": {}, "img_skipped": 0, "sections": [],
       "scene": None, "meta": None, "last_cam": None, "grp": {}, "gnames": {}, "keep": [], "name": "scene",
-      "sec": "", "tops": {}, "occ": {}, "gdesc": {}, "ldesc": {}, "marks": [], "assembled": False}
+      "sec": "", "tops": {}, "occ": {}, "gdesc": {}, "ldesc": {}, "marks": [], "assembled": False, "audio": []}
 
 
 def oid(m):                                   # a stable small number per object, in order of first appearance
@@ -298,7 +298,7 @@ def dump():
         return
     out = os.environ.get("REPLAY_OUT") or (st["name"] + ".replay.json.gz")
     data = {"format": FORMAT, "version": VERSION, "names": st["gnames"], "meta": st["meta"], "sections": st["sections"],
-            "frames": st["frames"], "images": st["images"], "img_skipped": st["img_skipped"]}
+            "frames": st["frames"], "images": st["images"], "img_skipped": st["img_skipped"], "audio": _audio_log()}
     if not os.environ.get("REPLAY_RAW"):      # make it small: 30 fps, shapes as transforms, one picture per effect (see replay_pack.py)
         try: from . import replay_pack
         except ImportError: import replay_pack
@@ -308,6 +308,12 @@ def dump():
         json.dump(data, f, separators=(",", ":"))
     print(f"[replay_export] wrote {out}: {len(st['frames'])} frame records, {len(st['ids'])} objects, "
           f"{len(st['images'])} images ({st['img_skipped']} skipped), {os.path.getsize(out)/1e6:.1f} MB")
+
+
+def _audio_log():
+    """Every sound the script put on the soundtrack: {t seconds, file, gain dB, narr = it is a narration clip}."""
+    narr = {os.path.abspath(str(p)) for _, p in getattr(st["scene"], "clip_log", [])}
+    return [dict(e, narr=e["file"] in narr) for e in st["audio"]]
 
 
 def _wrap_scan(fn, before):
@@ -320,6 +326,16 @@ def _wrap_scan(fn, before):
 def enable():
     config.disable_caching = True             # cached animations leave no frames, so a recording run plays everything
     CairoRenderer.render = _render; CairoRenderer.add_frame = _add_frame; Scene.next_section = _next_section
+    o_add_sound = Scene.add_sound
+
+    def _add_sound(self, sound_file, time_offset=0, gain=None, **kw):       # noted even while animations are skipped
+        try:
+            st["scene"] = st["scene"] or self
+            st["audio"].append({"t": round(self.renderer.time + (time_offset or 0), 3), "file": os.path.abspath(str(sound_file)), "gain": gain})
+        except Exception:
+            pass
+        return o_add_sound(self, sound_file, time_offset=time_offset, gain=gain, **kw)
+    Scene.add_sound = _add_sound
     Scene.play = _wrap_scan(Scene.play, True); Scene.wait = _wrap_scan(Scene.wait, False); Scene.add = _wrap_scan(Scene.add, False)
     atexit.register(dump)
 
@@ -357,6 +373,8 @@ if __name__ == "__main__":
     else:                                     # wrapper mode: a recording run through the manim command
         sys.modules["replay_export"] = sys.modules[__name__]
         enable()
+        if os.environ.get("REPLAY_EDITS"):
+            import replay_edits                # applies your edits while recording (the recording itself stays unedited)
         from manim.__main__ import main
         sys.argv = ["manim"] + sys.argv[1:]
         main()
